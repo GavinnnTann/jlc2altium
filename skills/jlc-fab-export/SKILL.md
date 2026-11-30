@@ -91,7 +91,17 @@ Relay it.
 **Not placed by JLC.** These are listed with the reason:
 - Component Kind "No BOM", net ties, graphical, jumpers
 - a Comment containing `DNP`
-- `exclude_designators`
+- `exclude_designators` (hand-fitted parts)
+
+**Consigned parts** (`consigned_designators` in `jlc-fab.json`) are parts the
+designer sends JLC to place, typically a module JLC does not stock. They need
+no LCSC code. They go into the CPL, and into the BOM with an empty LCSC column
+and the Comment (put the MPN there) as the part name. The README shows them as
+`consigned`, with a warning: ship them first (they land in "My Parts Lib"),
+match each line by MPN on the BOM page, and check pin 1 in the preview.
+Whether a part is consigned, hand-fitted or replaced by a stocked one is the
+designer's call. A part with no LCSC code that is in neither list is a
+blocker: say which of the three it needs, don't pick one.
 
 **Rotations** are Altium's plus the corrections in `docs/cpl-rotations.md`.
 Footprints not yet in that log are listed as unconfirmed. After an order, log

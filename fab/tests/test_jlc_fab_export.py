@@ -228,6 +228,21 @@ def test_classify_flags_footprint_changed_since_the_eco():
     assert any("footprint differs" in x for x in J.classify(b, sch, dict(J.DEFAULTS)))
 
 
+def test_consigned_parts_are_placed_without_an_lcsc_code():
+    b = J.Board(BOARD, 8, [], {r: part(r, comment=c, lcsc="") for r, c in
+                               (("U2", "BLE-MODULE-1"), ("U3", "BLE-MODULE-1"), ("U9", "W25Q128 DNP"), ("J5", "SWD"))})
+    sch = {r: {"comment": p.comment, "footprint": "R0402", "params": {"Component Kind": "Standard"}}
+           for r, p in b.parts.items()}
+    cfg = dict(J.DEFAULTS, consigned_designators=["U2", "U3", "U9"], exclude_designators=["J5"])
+    blockers = J.classify(b, sch, cfg)
+    p = b.parts
+    assert p["U2"].consigned and p["U2"].excluded == "" and not blockers, blockers
+    assert p["U9"].excluded.startswith("DNP") and not p["U9"].consigned, "DNP wins over consigned"
+    assert p["J5"].excluded == "listed in exclude_designators"
+    rows = J.bom_rows([p["U2"], p["U3"]])
+    assert rows == [["BLE-MODULE-1", "U2,U3", "R0402", ""]] and J.bom_conflicts(rows + rows) == []
+
+
 def test_bom_groups_by_part_number_in_natural_order():
     placed = [part("C10", "C0402", "100nF", lcsc="C1525"), part("R1", lcsc="C25744"),
               part("C2", "C0402", "100nF", lcsc="C1525"), part("C1", "C0402", "100nF", lcsc="C1525")]
@@ -416,6 +431,18 @@ def test_readme_puts_blockers_first():
         drc=None, unsaved=0))
     assert text.index("NOT READY TO ORDER") < text.index("## Upload")
     assert "not generated: --skip-gerbers" in text and "under 70 x 70 mm" in text
+
+
+def test_readme_lists_a_consigned_line_without_a_catalogue_lookup():
+    cfg = dict(J.DEFAULTS, name="Demo", pcb=Path("Demo.PcbDoc"), outjob=Path("JLC Fabrication.OutJob"))
+    board = J.Board(BOARD, 8, [("Top Layer", 1), ("Bottom Layer", 32)], {})
+    text = J.readme_text(J.Package(
+        cfg=cfg, board=board, placed=[], excluded=[], bom=[["BLE-MODULE-1", "U2", "MODULE_SMD", ""]], cpl=[], applied=[],
+        unconfirmed={}, off_centre=[], edge=[], log_rows=0, cat={"C1525": {"lib": "Basic"}}, cat_date="2026-11-01",
+        fab=None, gerbers={}, drills=[], zipped=[], zip_path=Path("Demo_Gerber.zip"), blockers=[], warnings=[],
+        notes=[], log=[], drc=None, unsaved=0))
+    assert "| consigned | BLE-MODULE-1 | 1 | U2 |" in text
+    assert "Not in the catalogue snapshot" not in text
 
 
 def test_import_needs_no_altium_or_openpyxl():

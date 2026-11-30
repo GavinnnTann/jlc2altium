@@ -70,6 +70,7 @@ Paths are relative to the JSON file.
 | `lcsc_parameter` | `LCSC Part Number` | component parameter holding the JLC/LCSC code (`lcsc2altium-cli` writes it) |
 | `bom_part_header` | `LCSC` | BOM column name for that code |
 | `exclude_designators` | `[]` | parts JLC never places (fitted by hand) |
+| `consigned_designators` | `[]` | parts you send JLC to place (consignment): in the BOM and CPL with no LCSC code, matched by their Comment (the MPN) |
 | `dnp_words` | `["DNP"]` | a Comment containing one of these whole words is not placed |
 | `rotation_log` | `docs/cpl-rotations.md` of the hardware project | rotation and centre corrections |
 | `edge_clearance_mm` | `2.5` | distance below which a part is reported as too close to the board edge |
@@ -89,6 +90,21 @@ when:
 
 Any other part needs an LCSC code such as `C12345`. A missing or malformed
 code is a blocker.
+
+**Consigned parts** are the exception. A designator listed in
+`consigned_designators` is placed by JLC from parts you send them, so it
+needs no LCSC code:
+
+- It goes into the CPL as usual, and into the BOM with an empty LCSC column
+  and its Comment as the part name. Put the MPN in the Comment.
+- The README lists it as `consigned` and raises a warning:
+  - send the parts first: JLC stores them in "My Parts Lib" and only starts
+    once they have arrived;
+  - then match each BOM line to them by its MPN on the BOM page;
+  - its rotation has no JLC library model to check against, so confirm pin 1
+    in the placement preview.
+- DNP, Component Kind and `exclude_designators` still win: a consigned part
+  that is also DNP is not placed.
 
 ## BOM
 
