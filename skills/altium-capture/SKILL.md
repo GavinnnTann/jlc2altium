@@ -70,9 +70,11 @@ the same bridge.
    Then audit and ERC again, and tell the user to run Design > Update PCB
    Document. Never `build` (clear + re-place) a sheet once layout has begun:
    every part gets a new unique ID and the ECO would delete and re-add its
-   footprint. If it happened, relink before the ECO (each schematic part's
-   `UniqueId` back to the PCB component's `SourceUniqueId`) and read the ECO
-   list before executing it.
+   footprint. If it happened, run `altium-pcb relink <board.PcbDoc>
+   <sheet.SchDoc>` before the ECO (each schematic part gets its footprint's
+   ID back) and read the ECO list before executing it. `altium-pcb eco
+   <board.PcbDoc>` runs Update PCB and executes every change: use it only
+   after the audit shows the changes are the intended ones.
    When a connector changes package, remember its mounting-tab pins: mark
    them no-connect in the spec.
 

@@ -34,10 +34,14 @@ edit, a wrong board or a stuck session.
   own copy of an open library.
 - **A schematic rebuilt after layout loses its PCB links.** `capture build`
   re-places every part with a new unique ID, so the next Update PCB deletes
-  and re-adds every footprint on that sheet. To recover, set each schematic
+  and re-adds every footprint on that sheet. To recover, run
+  `altium-pcb relink <board> <sheets>` before the ECO: it sets each schematic
   part's `UniqueId` (writable on `ISch_Component`) back to the PCB
-  component's `SourceUniqueId` before the ECO. Then read the ECO's change list
-  before executing it.
+  component's `SourceUniqueId`. Then read the ECO's change list before
+  executing it.
+- **Document paths are matched as text.** `GetPCBBoardByPath` and
+  `GetDocumentByPath` return nil for `C:/x/board.PcbDoc` when Altium has
+  `C:\x\board.PcbDoc` open. Pass Windows paths with backslashes.
 
 ## run_altium_script
 
@@ -48,8 +52,10 @@ edit, a wrong board or a stuck session.
   before running scripts while someone is working in Altium.
 - **Modal forms are not closed.** The ECO dialog (`WorkspaceManager:Compare`,
   ObjectKind=Project, Action=UpdateMe, PCB focused) is a form, not a message
-  box, so the script waits until it times out. Press its buttons from outside
-  with UI Automation, or run the ECO by hand.
+  box, so the script waits until it times out. `altium-pcb eco` presses its
+  buttons from outside with UI Automation; otherwise run the ECO by hand.
+- **One `var` declaration per line.** The sandbox's lint reads
+  `var A : X; B : Y;` on one line as undeclared variables.
 - **Don't modify objects inside a board-iterator loop.** BeginModify/EndModify
   on vias inside the loop never finished. Collect the objects first, then
   change them after the loop.
@@ -104,7 +110,12 @@ edit, a wrong board or a stuck session.
   exporting.
 - **Altium's rule set does not cover JLC's hole rules**: via hole to
   other-net copper 0.2 mm, NPTH to copper 0.2 mm, via hole to a pad hole
-  0.45 mm (JLC capabilities, Drilling). Check them on the Gerbers.
+  0.45 mm (JLC capabilities, Drilling). `jlc-dfm` checks them on the
+  Gerbers.
+- **DRC passes, but are the Gerbers connected?** `gerber-netlist` rebuilds the
+  netlist from the files and the pad dump. On one board it found 10 dead vias
+  that both Altium's Net Antennae rule and a router's own check had missed: a
+  via counts as a valid track end.
 - A 0.15 mm hole reads 5.9055 mil, so a hole-size rule with a 0.15 mm minimum
   flags every one. Set the minimum to 5.9 mil.
 
@@ -112,17 +123,17 @@ edit, a wrong board or a stuck session.
 
 - **The PCB and 3D canvases cannot be captured** (DirectX): `get_screenshot`
   returns an old GDI frame, and a copy of the window shows the canvas blank.
-  Render from a component or copper dump instead. For 3D, export a STEP by
-  script: `PCBServer.Board3DModelExporter` +
-  `ExportBoard3DModel(path, eBoard3DModelExportFormat_Step, Board, Project)`.
+  Render from a component or copper dump instead (`altium-pcb dump`). For 3D,
+  export a STEP by script (`altium-pcb step`): `PCBServer.Board3DModelExporter`
+  + `ExportBoard3DModel(path, eBoard3DModelExportFormat_Step, Board, Project)`.
   - The STEP export drills no pad holes unless
     `SetState_IncludeElectricalPadHoles`, `...MechanicalPadHoles` and
     `...FreePadHoles` are all set.
   - The export marks the board modified.
 - **A PcbLib cannot be screenshotted either.** Render footprint previews
   from `get_footprint_primitives`.
-- altium-mcp's `view_silkscreen` does not draw board cut-outs, and its
-  silkscreen auto-placer ignores them.
+- altium-mcp's `view_silkscreen` does not draw board cut-outs (its placer
+  does keep labels off them).
 
 ## altium-monkey
 

@@ -67,7 +67,8 @@ It clones altium-mcp and LCSC2Altium, builds the Python environments,
 registers the `altium` MCP server for Claude Code (user scope), installs the
 skills (`jlcpick`, `altium-capture`, `jlc-fab-export`, `altium-script`), puts
 `jlcpick`, `jlc-query`, `lcsc2altium-cli`, `altium-call`, `capture`,
-`jlc-fab-export` on PATH and sets `JLCPICK_DB`, `JLCPICK_LCSC2ALTIUM`,
+`jlc-fab-export`, `jlc-dfm`, `gerber-netlist`, `altium-pcb`, `silk-solve`,
+`silk-blocks` on PATH and sets `JLCPICK_DB`, `JLCPICK_LCSC2ALTIUM`,
 `JLC2ALTIUM_HOME`. Restart Claude Code afterwards so the MCP server and skills
 load.
 
@@ -85,6 +86,10 @@ Refresh the parts catalogue monthly: `fetch-jlcparts`.
 | `lcsc2altium-cli` | LCSC codes → `.SchLib`/`.PcbLib` with 3D, merged | no |
 | `capture` | place, wire, check, audit, ERC, render sheets from a spec | yes |
 | `jlc-fab-export` | JLC order package: Gerber + drill zip, BOM and CPL (.xlsx), blockers | yes |
+| `jlc-dfm` | JLC DFM pre-check of the uploaded Gerbers (widths, spacing, holes, mask, silk) | no |
+| `gerber-netlist` | bare-board netlist from the Gerbers: opens, shorts, dead copper, dead vias | no |
+| `altium-pcb` | `dump` (parts/pads/vias), `step` (STEP export), `relink` (schematic IDs), `eco` (Update PCB) | yes |
+| `silk-solve` / `silk-blocks` | place every designator on a side at once (MILP over altium-mcp's placer) | no |
 | altium-mcp symbol/footprint creators | parts EasyEDA lacks | yes |
 | altium-mcp `check_schematic` | drafting problems in saved sheets | no |
 | altium-mcp `get_erc_violations`, `get_project_components` | compile, ERC, BOM view | yes |
@@ -157,7 +162,10 @@ NC pins actually unconnected.
 
 The agent helps at the margins: `get_net_connections`, `place_components`,
 `check_placement`, `check_orientation`, `route_track` / `check_routing` for
-simple runs, `run_drc`. Placement and routing decisions stay with the designer.
+simple runs, `run_drc`; `altium-pcb dump` for pad positions, `altium-pcb step`
+for a case fit check, `silk-solve` for a designator pass. Placement and routing
+decisions stay with the designer. If a sheet was rebuilt after layout began,
+`altium-pcb relink` before the next Update PCB.
 
 ### Stage 8 — Pre-fab audit
 
@@ -169,11 +177,13 @@ which also lists violations a No ERC directive suppresses), `get_board_summary`,
   value (Altium flips a bottom part about X, then rotates it).
 - Board cut-outs on the outline layer (`--make-outline` copies the outer
   shape only).
-- JLC's hole rules on the Gerbers (via hole to other-net copper 0.2 mm, NPTH
-  to copper 0.2 mm, via hole to a pad hole 0.45 mm): Altium's DRC does not
-  check them.
 - Run DRC with every rule enabled and the board saved, closed and reopened
   after the last script edit (stale text boxes and mask slivers otherwise).
+- After the Stage 9 export, check the Gerbers themselves:
+  `jlc-dfm <zip> --names <dump>` (JLC's limits, including the hole rules
+  Altium's DRC lacks), then `gerber-netlist <zip> <dump>` (opens, shorts,
+  dead copper and vias). Dump with `altium-pcb dump` from the same board
+  state.
 
 ### Stage 9 — Generate and order
 
@@ -181,12 +191,16 @@ which also lists violations a No ERC directive suppresses), `get_board_summary`,
 jlc-fab-export --init <project>.PrjPcb                          # once: jlc-fab.json + docs/cpl-rotations.md
 jlc-fab-export --config <folder>/jlc-fab.json --make-outline   # first export: outline -> Mechanical 1
 jlc-fab-export --config <folder>/jlc-fab.json
+altium-pcb dump <board>.PcbDoc <folder>/board_dump.txt
+jlc-dfm "<out_dir>/<name>_Gerber.zip" --names <folder>/board_dump.txt --png
+gerber-netlist "<out_dir>/<name>_Gerber.zip" <folder>/board_dump.txt --allow-short <net-tie nets>
 ```
 
 It writes the Gerber + drill zip, the BOM (`Comment`, `Designator`,
 `Footprint`, `LCSC`, from the `LCSC Part Number` parameter) and the CPL
 (`Designator`, `Mid X`, `Mid Y`, `Layer`, `Rotation`) as .xlsx, plus
-`JLC_ORDER_README.md`. Do not order while the README lists blockers. Edge
+`JLC_ORDER_README.md`. Do not order while the README lists blockers, `jlc-dfm`
+reports errors, or `gerber-netlist` reports an open or a short. Edge
 rails, PCBA type, parts closer than 2.5 mm to the board edge, and parts JLC
 does not stock (hand-fit: `exclude_designators`; send to JLC:
 `consigned_designators`) are the designer's decisions. After each order, log

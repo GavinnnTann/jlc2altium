@@ -1,6 +1,6 @@
 ---
 name: jlc-fab-export
-description: Package an Altium PCB project for a JLCPCB board + assembly (PCBA) order in one step - Gerber RS-274X and NC drill zipped for upload, an Excel BOM with JLC/LCSC part numbers (Comment, Designator, Footprint, LCSC), an Excel CPL / pick-and-place file with rotations (Designator, Mid X, Mid Y, Layer, Rotation), and a README that lists blockers, edge-clearance and rotation warnings. Use when asked to export, package or prepare fabrication / PCBA files for JLC, to make a JLC BOM or CPL, or to check whether a board is ready to order.
+description: Package an Altium PCB project for a JLCPCB board + assembly (PCBA) order in one step - Gerber RS-274X and NC drill zipped for upload, an Excel BOM with JLC/LCSC part numbers (Comment, Designator, Footprint, LCSC), an Excel CPL / pick-and-place file with rotations (Designator, Mid X, Mid Y, Layer, Rotation), and a README that lists blockers, edge-clearance and rotation warnings; then a JLC DFM pre-check of the Gerbers (jlc-dfm) and a bare-board netlist check (gerber-netlist: opens, shorts, dead vias). Use when asked to export, package or prepare fabrication / PCBA files for JLC, to make a JLC BOM or CPL, to DFM-check Gerbers against JLC's limits, or to check whether a board is ready to order.
 ---
 
 # JLC fabrication + assembly package
@@ -55,7 +55,7 @@ jlc-fab-export --config MyBoard\jlc-fab.json                 # every export afte
 
 These caught a real board. More in `$JLC2ALTIUM_HOME/docs/altium-automation-notes.md`.
 
-- **Save after DRC or a STEP export.** Both mark the board modified, and the
+- **Save after DRC or a STEP export** (`altium-pcb step`). Both mark the board modified, and the
   outputs come from Altium's open documents. After `run_drc` the PcbDoc is
   also not focused (`GetCurrentPCBBoard` is nil): reopen and show it first.
 - **Board cut-outs are not copied by `--make-outline`.** It draws the outer
@@ -65,16 +65,42 @@ These caught a real board. More in `$JLC2ALTIUM_HOME/docs/altium-automation-note
 - **Bottom-side parts: check pin 1 from the pads, not the rotation.** Altium
   flips a bottom part about its X axis and then rotates it ("bottom, 180"
   only mirrors X). A connector placed from the rotation value alone had every
-  contact on the wrong pin.
+  contact on the wrong pin. `altium-pcb dump` lists every pad's position.
 - **Altium's rules do not cover JLC's hole rules**, and neither does this
   export: via hole to other-net copper 0.2 mm, NPTH to copper 0.2 mm, via hole
-  to a pad hole 0.45 mm. Check the Gerbers in JLC's DFM viewer (or your own
-  checker) and report what fails. Do not change the board to fix it: that is
-  the designer's layout.
+  to a pad hole 0.45 mm. `jlc-dfm` checks them (next section). Report what
+  fails; do not change the board to fix it: that is the designer's layout.
 - **Mask and tenting are rules.** Via tenting is a Solder Mask Expansion rule
   (writing `Via.IsTenting_Top` does nothing); a part's mask or paste change
   is a rule scoped `InComponent('X')`. After a mask rule change, save, close
   and reopen the board before trusting DRC's slivers.
+
+## After you export: check the files themselves
+
+The export checks the files against the board. Two more checks read the
+Gerbers the way JLC will (reference: `$JLC2ALTIUM_HOME/docs/pcb-tools.md`):
+
+```powershell
+altium-pcb dump MyBoard\MyBoard.PcbDoc MyBoard\board_dump.txt     # pads and vias as text, Altium open
+jlc-dfm <out_dir>\<name>_Gerber.zip --names MyBoard\board_dump.txt --png
+gerber-netlist <out_dir>\<name>_Gerber.zip MyBoard\board_dump.txt --allow-short <net-tie nets>
+```
+
+- **`jlc-dfm`**: JLC's published limits on the upload (widths, spacing,
+  edges, holes, rings, mask dams, silk). Exit 2 = errors.
+  - Relay the counts by rule.
+  - Read its "Files read" list: an unreadable or empty copper layer is
+    flagged, never clean.
+  - Ask the designer for the mask colour (`--mask-colour`) and whether the
+    0.10 mm via drill applies.
+- **`gerber-netlist`**: connectivity rebuilt from the Gerbers. It finds
+  opens, shorts, dead copper and dead vias that DRC passes.
+  - Net ties must be listed with `--allow-short`, or they read as shorts.
+  - Before suggesting a dead via be deleted, check that its two track ends
+    meet at its centre.
+
+Dump again after any copper change: the dump and the Gerbers must be the same
+board.
 
 ## What it writes (default `Project Outputs for <project>\JLC\`)
 
