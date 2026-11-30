@@ -79,6 +79,8 @@ DEFAULTS = {
     "lcsc_parameter": "LCSC Part Number",
     "bom_part_header": "LCSC",            # BOM column for the JLC/LCSC part number
     "exclude_designators": [],            # never placed by JLC (hand-fitted, ...)
+    "consigned_designators": [],          # supplied by you (JLC consignment): in BOM and CPL by their Comment
+                                          # (the MPN), with no LCSC code; JLC matches them from "My Parts Lib"
     "dnp_words": ["DNP"],                 # a Comment containing one of these words = do not populate
     "rotation_log": None,                 # docs/cpl-rotations.md of the hardware project
     "edge_clearance_mm": 2.5,             # JLC assembly T&C: component body >= 2.5 mm from the edge
@@ -403,6 +405,7 @@ class Part:
     body: tuple | None = None    # 3D body bounding box, mm
     npads: int = 0
     excluded: str = ""           # why JLC does not place it; empty = placed
+    consigned: bool = False      # placed by JLC from parts you send them (no LCSC code)
 
     @property
     def centre(self) -> tuple[float, float]:
@@ -542,6 +545,8 @@ def classify(board: Board, sch: dict, cfg: dict) -> list[str]:
             part.excluded = "listed in exclude_designators"
         elif dnp and dnp.search(part.comment or ""):
             part.excluded = f"DNP (Comment '{part.comment}')"
+        elif ref in cfg.get("consigned_designators", []):
+            part.consigned = True        # JLC needs it in the BOM and CPL; matched by its MPN, not an LCSC code
         elif not part.lcsc:
             part.excluded = "no LCSC part number"
             blockers.append(f"{ref} ({part.comment}) has no {cfg['lcsc_parameter']}: add one, or mark it DNP / No BOM")
@@ -565,7 +570,8 @@ def bom_conflicts(rows: list[list[str]]) -> list[str]:
     """Part numbers that appear with more than one Comment or Footprint."""
     seen: dict = {}
     for c, _, fp, lcsc in rows:
-        seen.setdefault(lcsc, set()).add((c, fp))
+        if lcsc:                         # consigned lines have none
+            seen.setdefault(lcsc, set()).add((c, fp))
     return [f"{lcsc} appears as {sorted(v)}: same part, check the schematic"
             for lcsc, v in sorted(seen.items()) if len(v) > 1]
 
@@ -1120,10 +1126,10 @@ def readme_text(pk: Package) -> str:
         k = pk.cat.get(lcsc, {})
         n = len(refs.split(","))
         price = unit_price(k.get("tiers", []), n * qty) if k else None
-        L.append(f"| {lcsc} | {c} | {n} | {refs} | {k.get('lib', '')} | {k.get('process', '')} | {k.get('stock', '')} | "
+        L.append(f"| {lcsc or 'consigned'} | {c} | {n} | {refs} | {k.get('lib', '')} | {k.get('process', '')} | {k.get('stock', '')} | "
                  + (f"${price:.4f}" if price is not None else "") + " |")
     if pk.cat:
-        missing = [lc for *_, lc in pk.bom if lc not in pk.cat]
+        missing = [lc for *_, lc in pk.bom if lc and lc not in pk.cat]
         if missing:
             L += ["", "Not in the catalogue snapshot (check the number on jlcpcb.com): " + ", ".join(missing)]
         n_ext = sum(1 for *_, lc in pk.bom if pk.cat.get(lc, {}).get("lib", "").startswith("Extended"))
@@ -1209,7 +1215,7 @@ def init_config(prjpcb: Path) -> int:
            "out_dir": f"Project Outputs for {prjpcb.stem}/JLC", "outjob": "JLC Fabrication.OutJob",
            "outline_layer": DEFAULTS["outline_layer"], "outline_width_mm": DEFAULTS["outline_width_mm"],
            "lcsc_parameter": DEFAULTS["lcsc_parameter"], "bom_part_header": DEFAULTS["bom_part_header"],
-           "exclude_designators": [], "dnp_words": DEFAULTS["dnp_words"],
+           "exclude_designators": [], "consigned_designators": [], "dnp_words": DEFAULTS["dnp_words"],
            "rotation_log": os.path.relpath(log, prjpcb.parent).replace("\\", "/"),
            "edge_clearance_mm": DEFAULTS["edge_clearance_mm"], "qty": DEFAULTS["qty"]}
     cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
@@ -1248,6 +1254,12 @@ def build(cfg: dict, make_outline: bool = False, skip_gerbers: bool = False, drc
     blockers += classify(board, project_components(cfg["project"], cfg["lcsc_parameter"]), cfg)
     placed = sorted((p for p in board.parts.values() if not p.excluded), key=lambda p: natural(p.ref))
     excluded = sorted((p for p in board.parts.values() if p.excluded), key=lambda p: natural(p.ref))
+    consigned = [p for p in placed if p.consigned]
+    if consigned:
+        warnings.append(f"{len(consigned)} consigned part(s) ({', '.join(p.ref for p in consigned)}): send them to JLC "
+                        "first (they are stored in My Parts Lib), then match each on the BOM page by its MPN; JLC only "
+                        "proceeds once they have arrived. Their CPL rotation has no JLC library model to check against: "
+                        "confirm pin 1 in the placement preview")
     if board.unrouted:
         top = sorted(board.unrouted.items(), key=lambda kv: -kv[1])[:8]
         blockers.append(f"{sum(board.unrouted.values())} unrouted connections on {len(board.unrouted)} nets (e.g. "
@@ -1273,7 +1285,7 @@ def build(cfg: dict, make_outline: bool = False, skip_gerbers: bool = False, drc
         warnings.append(f"{len(edge)} placed parts are closer than {cfg['edge_clearance_mm']} mm to the board edge "
                         "(JLC assembly DFM note): see 'Edge clearance'")
 
-    cat, cat_date = catalogue(sorted({row[3] for row in bom}))
+    cat, cat_date = catalogue(sorted({row[3] for row in bom if row[3]}))
 
     fab, gerbers, drills, zipped, zpath = None, {}, [], [], out_dir / f"{name}_Gerber.zip"
     if not skip_gerbers:

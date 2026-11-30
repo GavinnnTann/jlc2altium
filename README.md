@@ -166,7 +166,9 @@ assembly. Read its `JLC_ORDER_README.md` first. It starts with NOT READY TO
 ORDER when something blocks the order:
 - unrouted nets
 - an ECO that was not run
-- a part without an LCSC code
+- a part without an LCSC code (unless it is DNP, hand-fitted in
+  `exclude_designators`, or consigned in `consigned_designators`: parts you
+  send JLC, listed by MPN)
 - missing layers
 - an outline that does not match the board
 - drill files that do not line up with the copper
