@@ -234,7 +234,7 @@ skills/                  Claude Code skills: jlcpick, altium-capture, jlc-fab-ex
 templates/
   CLAUDE.md              hardware project runbook for the agent
   cpl-rotations.md       JLC rotation-correction log, copied into a project's docs/
-docs/                    jlc-fab-export reference, README image
+docs/                    jlc-fab-export reference, Altium automation notes, README image
 ```
 
 ## Things to know
@@ -267,6 +267,16 @@ docs/                    jlc-fab-export reference, README image
 - **Edge clearance is measured to the outline's bounding box**, which is
   exact for rectangular boards. On round or irregular boards, check parts
   near curved edges yourself.
+- **`--make-outline` copies the outer board shape only.** Draw board
+  cut-outs on the outline layer yourself.
+- **Don't switch git branches under open Altium documents.** altium-mcp
+  answers Altium's reload prompt and the two versions get merged into one
+  document. Close them first.
+
+[docs/altium-automation-notes.md](docs/altium-automation-notes.md) collects
+what went wrong driving Altium on a four-layer board (saves that fail
+silently, DRC limits, PCB scripting traps, bottom-side rotation) and what to
+do instead.
 
 ## Credits
 
