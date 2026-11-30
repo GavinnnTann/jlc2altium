@@ -25,6 +25,8 @@ Usage (Altium running; re-runs itself under altium-mcp's venv):
                                             Not read-only: it sets NO_BOM / NET_TIES
                                             component kinds and saves the sheets
     capture.py <spec.py> erc                reload sheets, compile, list ERC violations
+                                            (the ones a No ERC directive suppresses are
+                                            only counted)
     capture.py <spec.py> render <out_dir>   PNG of each sheet drawn by Altium itself
                                             (overwrites the clipboard)
 
@@ -530,16 +532,48 @@ def cmd_audit(spec):
         print(f"  {name:<12}({len(pins):>2}) {' '.join(shown)}")
 
 
+# altium-mcp's get_erc_violations lists every violation, including the ones a
+# No ERC directive suppresses (the spec's ("U1.4", None) no-connects), so they
+# would count against a clean sheet. This lists only the ones Altium reports.
+ERC_PAS = """var
+    Proj, V : IDispatch;
+    i, NS : Integer;
+    Lines : TStringList;
+""" + FIND_PROJECT + """
+Proj.DM_Compile;
+Lines := TStringList.Create;
+NS := 0;
+for i := 0 to Proj.DM_ViolationCount - 1 do
+begin
+    V := Proj.DM_Violations(i);
+    if V.DM_IsSuppressed then
+        NS := NS + 1
+    else
+        Lines.Add(IntToStr(V.DM_ErrorLevel) + '|' + V.DM_DescriptorString + '|' + V.DM_DetailString);
+end;
+Lines.SaveToFile('{out}');
+Lines.Free;
+ResultText := IntToStr(NS);
+"""
+
+
 def cmd_erc(spec):
     body = "\n".join(f"D := Client.GetDocumentByPath('{pas(sheet_path(spec, n))}');\n"
                      f"if D <> nil then Client.CloseDocument(D);\n"
                      f"D := Client.OpenDocument('SCH', '{pas(sheet_path(spec, n))}');"
                      for n in sorted(spec.SHEETS))
     run_script(REOPEN_PAS.replace("{body}", body))   # stale sheet sizes give false off-sheet warnings
-    r = json.loads(asyncio.run(_main().get_erc_violations(None, compile=True, project_path=str(spec.PROJECT))))
-    print({k: r.get(k) for k in ("total", "fatal", "errors", "warnings")})
-    for v in (r.get("violations") or [])[:60]:
-        print("  ", v.get("level"), "|", v.get("type"), "|", str(v.get("detail"))[:160])
+    out = Path(tempfile.gettempdir()) / "capture_erc.txt"
+    out.unlink(missing_ok=True)
+    r = run_script(ERC_PAS.replace("{project}", pas(Path(spec.PROJECT).resolve())).replace("{out}", pas(out)))
+    rows = [ln.split("|", 2) for ln in out.read_text(encoding="latin-1").splitlines() if ln.strip()]
+    levels = [lv for lv, *_ in rows]
+    print({"total": len(rows), "fatal": levels.count("3"), "errors": levels.count("2"),
+           "warnings": levels.count("1"), "suppressed": int(str(r.get("result") or "0").strip() or 0)})
+    names = {"3": "Fatal", "2": "Error", "1": "Warning", "0": "No report"}
+    for row in rows[:60]:
+        lv, kind, detail = (row + ["", ""])[:3]
+        print("  ", names.get(lv, lv), "|", kind, "|", detail[:160])
 
 
 def cmd_render(spec, out_dir, width=3000):
