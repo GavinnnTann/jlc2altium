@@ -51,8 +51,26 @@ from LCSC2Altium.easyeda_client import EasyedaClient, EasyedaError  # noqa: E402
 from LCSC2Altium.models import _sanitize  # noqa: E402
 
 import altium_monkey as am  # noqa: E402
+from altium_monkey.altium_sch_enums import TextOrientation  # noqa: E402
+from altium_monkey.altium_schlib import AltiumSymbol  # noqa: E402
 
-CACHE = Path(os.environ.get("JLCPICK_CACHE", Path.home() / ".cache" / "jlcpick")) / "easyeda"
+# LCSC2Altium's symbol builder passes a text's rotation to add_label in
+# degrees, as a plain int, where altium-monkey expects a TextOrientation. Any
+# EasyEDA symbol with text in it then fails to save ("'int' object has no
+# attribute 'value'", e.g. C154728, a MOSFET whose symbol carries a label).
+# Convert degrees to the enum on the way in.
+_add_label = AltiumSymbol.add_label
+
+
+def _add_label_degrees(self, text, x, y, *, orientation=TextOrientation.DEGREES_0, **kw):
+    if not isinstance(orientation, TextOrientation):
+        orientation = TextOrientation(round(int(orientation) / 90) % 4)
+    return _add_label(self, text, x, y, orientation=orientation, **kw)
+
+
+AltiumSymbol.add_label = _add_label_degrees
+
+CACHE =Path(os.environ.get("JLCPICK_CACHE", Path.home() / ".cache" / "jlcpick")) / "easyeda"
 log = logging.getLogger("lcsc2altium-cli")
 
 
