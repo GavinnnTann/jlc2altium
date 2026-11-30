@@ -3,7 +3,9 @@
 [![tests](https://github.com/GavinnnTann/jlc2altium/actions/workflows/tests.yml/badge.svg)](https://github.com/GavinnnTann/jlc2altium/actions/workflows/tests.yml)
 
 Pick JLCPCB parts, turn them into Altium libraries with 3D models, and have an
-AI agent capture and verify the schematic in Altium Designer.
+AI agent capture and verify the schematic in Altium Designer. Then package the
+board for a JLC order and check the Gerbers against JLC's limits and against
+the design before you pay.
 
 Built for Windows, Altium Designer and [Claude Code](https://claude.com/claude-code),
 on top of [altium-mcp](https://github.com/coffeenmusic/altium-mcp) and
@@ -43,7 +45,9 @@ $ capture led_demo_spec.py erc
 | Capture | `capture` | A short Python spec (parts + connections) becomes placed, wired, ERC-clean Altium sheets. Wiring is drawn from pin positions measured in the saved file, not predicted. |
 | Prove it | `capture audit`, `capture erc` | Altium's compiled netlist is compared with the spec. Every net is printed for a pin-by-pin review. |
 | Show it | `capture render` | PNG of each sheet, drawn by Altium itself. |
-| Order | `jlc-fab-export` | One folder for a JLC PCB + assembly order: Gerber and drill zip, BOM (with LCSC numbers) and CPL as Excel, and a README that lists what blocks the order (unrouted nets, missing layers, drill/copper misalignment), parts too close to the board edge, and unconfirmed rotations. |
+| Lay out | `altium-pcb`, `silk-solve` | Helpers for the designer's layout: a parts/pads/vias dump, a STEP export without the dialog, sheet relinking after a rebuild so placement survives, Update PCB from a script. `silk-solve` places every designator on a side at once (a MILP over altium-mcp's silkscreen rules). |
+| Order | `jlc-fab-export` | One folder for a JLC PCB + assembly order: Gerber and drill zip, BOM (with LCSC numbers) and CPL as Excel, and a README that lists what blocks the order (unrouted nets, missing layers, drill/copper misalignment), parts too close to the board edge, and unconfirmed rotations. Parts JLC does not stock can be hand-fitted or consigned. |
+| Check the files | `jlc-dfm`, `gerber-netlist` | `jlc-dfm` checks the upload against JLC's published limits (widths, spacing, holes, rings, mask dams, silk), including the hole rules Altium's DRC lacks. `gerber-netlist` rebuilds the netlist from the Gerbers and compares it with the design: opens, shorts, dead copper and dead vias that DRC passes. |
 
 Three Claude Code skills (`jlcpick`, `altium-capture`, `jlc-fab-export`)
 teach an agent the workflow and its pitfalls. A runbook
@@ -72,7 +76,8 @@ The installer:
 1. Clones altium-mcp and LCSC2Altium into `~\src`, at the commits
    jlc2altium was tested with (see [Tested versions](#tested-versions)).
 2. Creates `~\.venvs\jlc2altium` (Python 3.12, altium-monkey, jlcpick,
-   openpyxl) and altium-mcp's own environment.
+   openpyxl, and gerbonara, shapely, scipy and matplotlib for the Gerber
+   checks and the silkscreen solver) and altium-mcp's own environment.
 3. Registers the `altium` MCP server with Claude Code at user scope, so it is
    available in every project.
 4. Links the `jlcpick`, `altium-capture` and `jlc-fab-export` skills into
@@ -80,7 +85,8 @@ The installer:
    [altium-scripts-skill](https://github.com/coffeenmusic/altium-scripts-skill)
    (DelphiScript API reference) next to them.
 5. Puts `jlcpick`, `jlc-query`, `lcsc2altium-cli`, `fetch-jlcparts`,
-   `make-misc-lib`, `altium-call`, `capture` and `jlc-fab-export` on your PATH
+   `make-misc-lib`, `altium-call`, `capture`, `jlc-fab-export`, `jlc-dfm`,
+   `gerber-netlist`, `altium-pcb`, `silk-solve` and `silk-blocks` on your PATH
    (`~\.local\bin`).
 6. Sets `JLC2ALTIUM_HOME`, `JLCPICK_DB`, `JLCPICK_LCSC2ALTIUM`,
    `ALTIUM_MCP_SERVER` and `LCSC2ALTIUM_SRC`.
@@ -105,8 +111,10 @@ Altium, then ask, for example:
 
 > Package the board for a JLC assembly order and tell me what still blocks it.
 
+> Check the Gerbers against JLC's limits and the design's netlist, and list what fails.
+
 The skills walk the agent through shortlisting, importing, capturing,
-auditing, rendering and packaging the order. The agent is told to stop and
+auditing, rendering, packaging the order and checking the files. The agent is told to stop and
 ask before choosing parts, and never to place an order itself.
 
 ## Use it by hand
@@ -139,11 +147,19 @@ capture myboard_spec.py update 2 J5 J6 U5.16   # re-place J5/J6, re-wire pin U5.
 jlc-fab-export --init MyBoard\MyBoard.PrjPcb                  # once: writes MyBoard\jlc-fab.json
 jlc-fab-export --config MyBoard\jlc-fab.json --make-outline   # first export: board outline -> Mechanical 1
 jlc-fab-export --config MyBoard\jlc-fab.json                  # exit 0 = ready, 2 = blockers listed
+
+# 7. check the files you will upload (no Altium needed after the dump)
+altium-pcb dump MyBoard\MyBoard.PcbDoc MyBoard\board_dump.txt  # parts, pads, vias
+$zip = "MyBoard\Project Outputs for MyBoard\JLC\MyBoard_Gerber.zip"
+jlc-dfm $zip --names MyBoard\board_dump.txt --png              # JLC limits: exit 0 clean, 1 warnings, 2 errors
+gerber-netlist $zip MyBoard\board_dump.txt --allow-short GND,AGND   # opens, shorts, dead copper and vias
 ```
 
 `update` keeps every other part's unique ID, so the next *Update PCB* in
 Altium preserves your placement. `build` recreates a whole sheet, so use it
-before layout starts.
+before layout starts. If a sheet was rebuilt anyway, `altium-pcb relink
+MyBoard\MyBoard.PcbDoc <sheet>.SchDoc` gives its parts back the IDs the PCB
+knows them by before you update the PCB.
 
 A spec is plain Python:
 
@@ -179,6 +195,21 @@ rule), and applies the rotation corrections logged in your project's
 footprint origin, because converted footprints often have off-centre origins.
 Reference: [docs/jlc-fab-export.md](docs/jlc-fab-export.md).
 
+The export checks its files against the board; `jlc-dfm` and
+`gerber-netlist` check the files the way the fab reads them:
+- `jlc-dfm` writes `jlc_dfm_report.md` (and `.json`, `.png` with `--png`)
+  with every finding against JLC's capability limits, each limit quoting its
+  row on JLC's page. It is a pre-check, not JLC's verdict.
+- `gerber-netlist` splits each copper layer into connected pieces, joins them
+  through the plated holes, and puts every pad from the dump on its piece. A
+  net on two pieces is an open, and a piece with two nets is a short (list
+  real net ties with `--allow-short`). It also lists dead copper and dead
+  vias.
+
+The other layout helpers (`altium-pcb step`, `eco`, `silk-solve`,
+`silk-blocks`) and both checks are described in
+[docs/pcb-tools.md](docs/pcb-tools.md).
+
 ## Tested versions
 
 | Component | Version |
@@ -188,6 +219,7 @@ Reference: [docs/jlc-fab-export.md](docs/jlc-fab-export.md).
 | [LCSC2Altium](https://github.com/Gort-Power/LCSC2Altium) | `9d2cfcd` (2026-10-13) |
 | [altium-scripts-skill](https://github.com/coffeenmusic/altium-scripts-skill) | `4dc1f76` (2026-04-24) |
 | [altium-monkey](https://pypi.org/project/altium-monkey/) | 2026.9.22 |
+| [gerbonara](https://pypi.org/project/gerbonara/) | 1.5.0 (`jlc-dfm` works around its broken `ArcPoly.approximate_arcs`) |
 | Python | 3.12 |
 
 jlc2altium calls into altium-mcp's and LCSC2Altium's internals, so
@@ -205,10 +237,11 @@ python jlcpick\tests\test_easyeda_parsing.py # EasyEDA record format
 python jlcpick\tests\test_catalog.py         # search filters on a synthetic catalogue
 python capture\tests\test_sheetgen.py        # wiring ops and the netlist the audit compares
 python fab\tests\test_jlc_fab_export.py      # BOM/CPL rules, Gerber/drill parsing, fab checks
+python fab\tests\test_jlc_dfm.py             # DFM limits and Gerber netlist on a synthetic 2-layer board
 ```
 
-Capture itself (placing, wiring, ERC, audit) needs a running Altium. Check
-it with the LED demo.
+Capture itself (placing, wiring, ERC, audit) and the `altium-pcb` helpers
+need a running Altium. Check capture with the LED demo.
 
 ## Repository layout
 
@@ -220,6 +253,10 @@ tools/
   jlc_query.py           parametric catalogue search with units
   fetch_jlcparts.py      download, extract and index the split-zip jlcparts catalogue
   altium_call.py         call any altium-mcp tool from a shell
+  altium_pcb.py          PCB helpers in Altium: dump, step, relink, eco
+  altium_eco_watch.ps1   presses the ECO dialog's buttons for altium-pcb eco (UI Automation)
+  silk_solve.py          joint designator placement for one board side (MILP)
+  silk_blocks.py         label blocks for the designators silk_solve could not place
   dump_schdoc.py         dump the records of a .SchDoc (debugging)
 capture/
   capture.py             setup / build / audit / erc / render from a spec
@@ -229,12 +266,14 @@ capture/
   tests/                 offline tests for the wiring logic
 fab/
   jlc_fab_export.py      JLC order package: Gerber + drill zip, BOM and CPL (.xlsx), checks
-  tests/                 offline tests: BOM/CPL rules, Gerber/Excellon parsing, fab checks
+  jlc_dfm.py             JLC DFM pre-check of a Gerber + drill set
+  gerber_netlist.py      bare-board netlist from the Gerbers vs the design's pads
+  tests/                 offline tests: BOM/CPL rules, Gerber/Excellon parsing, fab checks, DFM, netlist
 skills/                  Claude Code skills: jlcpick, altium-capture, jlc-fab-export
 templates/
   CLAUDE.md              hardware project runbook for the agent
   cpl-rotations.md       JLC rotation-correction log, copied into a project's docs/
-docs/                    jlc-fab-export reference, Altium automation notes, README image
+docs/                    jlc-fab-export and PCB tools references, Altium automation notes, README image
 ```
 
 ## Things to know
@@ -272,6 +311,13 @@ docs/                    jlc-fab-export reference, Altium automation notes, READ
 - **Don't switch git branches under open Altium documents.** altium-mcp
   answers Altium's reload prompt and the two versions get merged into one
   document. Close them first.
+- **`altium-pcb eco` executes every change in the Engineering Change Order.**
+  It exists because the dialog cannot be driven from a script. Run
+  `capture audit` first and use it only when the changes are the ones you
+  expect.
+- **`jlc-dfm` is a pre-check.** JLC's own DFM decides. Read the report's
+  "Files read" list: a layer it could not parse is reported as an error,
+  never as a clean layer.
 
 [docs/altium-automation-notes.md](docs/altium-automation-notes.md) collects
 what went wrong driving Altium on a four-layer board (saves that fail
@@ -287,6 +333,10 @@ do instead.
   Altium library conversion.
 - [altium-monkey](https://pypi.org/project/altium-monkey/): Altium file reader/writer.
 - [jlcparts](https://github.com/yaqwsx/jlcparts): the JLC catalogue.
+- [gerbonara](https://gitlab.com/gerbolyze/gerbonara) and
+  [Shapely](https://github.com/shapely/shapely): Gerber reading and geometry for
+  `jlc-dfm` and `gerber-netlist`; [SciPy](https://scipy.org)'s HiGHS MILP for
+  `silk-solve`.
 - [easyeda2kicad](https://github.com/uPesy/easyeda2kicad.py),
   [jlcsearch](https://jlcsearch.tscircuit.com).
 - [altium-scripts-skill](https://github.com/coffeenmusic/altium-scripts-skill):

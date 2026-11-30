@@ -224,8 +224,9 @@ README lists the parts concerned; it does not move them or add rails.
   Gerber.
 - **JLC's hole rules are not checked**, and Altium's rule set does not have
   them: via hole to other-net copper 0.2 mm, NPTH to copper 0.2 mm, via hole
-  to a pad hole 0.45 mm (JLC capabilities, Drilling). Check the Gerbers before
-  ordering.
+  to a pad hole 0.45 mm (JLC capabilities, Drilling). Run `jlc-dfm` on the
+  zip, and `gerber-netlist` for the connectivity the files really carry
+  ([docs/pcb-tools.md](pcb-tools.md)).
 - **One PCB per project.** `--init` picks the first `.PcbDoc`; set `pcb` if
   there are several.
 - **Gerber extents count coordinates and arcs** (multi-quadrant, as Altium
