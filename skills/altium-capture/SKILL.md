@@ -36,7 +36,9 @@ the same bridge.
    make-misc-lib <proj>/Libraries Misc   # test pads, net tie
    ```
    Then `jlcpick verify <lcsc>` on each footprint, and a datasheet
-   land-pattern comparison for fine-pitch and thermal-pad parts.
+   land-pattern comparison for fine-pitch and thermal-pad parts. Close a
+   library in Altium before importing into it, and reopen it afterwards:
+   Altium keeps its own copy of an open library.
 3. **Pin geometry.** Print each symbol's pins before planning the layout:
    ```python
    import altium_monkey as am
@@ -66,7 +68,11 @@ the same bridge.
    capture.py spec.py update <sheet> J2 J3 U5.16   # parts to re-place, REF.PIN to re-wire
    ```
    Then audit and ERC again, and tell the user to run Design > Update PCB
-   Document. Never `build` (clear + re-place) a sheet once layout has begun.
+   Document. Never `build` (clear + re-place) a sheet once layout has begun:
+   every part gets a new unique ID and the ECO would delete and re-add its
+   footprint. If it happened, relink before the ECO (each schematic part's
+   `UniqueId` back to the PCB component's `SourceUniqueId`) and read the ECO
+   list before executing it.
    When a connector changes package, remember its mounting-tab pins: mark
    them no-connect in the spec.
 
@@ -86,6 +92,26 @@ the same bridge.
 
 ## Things that went wrong, so they do not again
 
+More, with the PCB side: `$JLC2ALTIUM_HOME/docs/altium-automation-notes.md`.
+
+- **`audit` and `erc` write to the open sheets.** `audit` saves every sheet;
+  `erc` closes and reopens them. With unsaved edits in Altium they would be
+  saved or dropped. Check `get_project_info` first (state `modified`). For a
+  read-only check of saved sheets, compile them with altium-monkey instead
+  (snippet in the notes) and compare pin groups, not net names.
+- **Never switch, pull or check out git branches under open sheets.** Altium
+  asks to reload, altium-mcp answers, and `DoFileLoad` merges the old and new
+  sheet into one; the next `audit` saves the merge. Close the documents first.
+  If it happened: close them, `git checkout --` the files, audit and ERC again.
+- **Sheet ports join only sheet ports; power ports join only power ports and
+  net labels**, even with global net scope. `capture` draws power ports and
+  labels only (a spec's `"port"` style is a power port), so this bites on
+  sheets edited by hand or by another tool: a rail drawn as a sheet port
+  (Place > Port) on one sheet and as a power port on another is two nets. Keep
+  one kind per net. The audit shows the split as a MISMATCH.
+- **Another project is often focused in Altium.** `capture` names its project
+  by path, but interactive tools act on whatever is in front: check
+  `get_project_info` before using them.
 - **Window screenshots are stale.** Altium only paints views it has displayed,
   so `get_screenshot` can return an old frame. `capture.py render` asks Altium
   to copy the sheet as a metafile and rasterises it (overwrites the clipboard).

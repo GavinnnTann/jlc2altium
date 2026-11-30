@@ -218,6 +218,14 @@ README lists the parts concerned; it does not move them or add rails.
 - **No panelisation.** Rails are added by JLC on the order form, or by you.
 - **Altium variants are ignored.** Fitting is decided by Component Kind,
   `dnp_words` and `exclude_designators`.
+- **`--make-outline` copies the outer board shape only.** Board cut-outs are
+  not drawn on the outline layer, so their slots are missing from the `.GM1`.
+  Draw each cut-out's contour on that layer yourself, then check the outline
+  Gerber.
+- **JLC's hole rules are not checked**, and Altium's rule set does not have
+  them: via hole to other-net copper 0.2 mm, NPTH to copper 0.2 mm, via hole
+  to a pad hole 0.45 mm (JLC capabilities, Drilling). Check the Gerbers before
+  ordering.
 - **One PCB per project.** `--init` picks the first `.PcbDoc`; set `pcb` if
   there are several.
 - **Gerber extents count coordinates and arcs** (multi-quadrant, as Altium

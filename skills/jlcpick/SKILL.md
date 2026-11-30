@@ -98,6 +98,8 @@ lcsc2altium-cli --3d --lcsc C16581,C351410,C7419210 --schlib Libraries/Board.Sch
 - Each symbol carries `LCSC Part Number` and `MPN` parameters for the JLC BOM.
 - Every pin comes in as Passive (LCSC2Altium's choice), so ERC will not catch
   output-to-output conflicts.
+- Close the target library in Altium before importing, then reopen it:
+  Altium keeps its own copy of an open library.
 
 ### 4. Verify — do not skip this
 
@@ -160,7 +162,10 @@ The local snapshot is as old as your download. Sweep locally, then re-check
 the shortlist with `--live` before committing to an order, because stock
 moves. JLC's own search API rate-limits automated callers after a request or
 two; jlcsearch (`--live`) does not, but its free-text search misses parts the
-local catalogue has.
+local catalogue has (a PMIC and a haptic driver, both in stock at JLC, in one
+session). Search the local catalogue before saying a part is not on JLC.
+JLC's and LCSC's part pages load stock by script, so a plain fetch of them
+shows none: confirming live stock for one part needs a browser.
 
 `fetch_jlcparts.py` indexes the catalogue after extracting it. A catalogue
 from elsewhere needs `fetch-jlcparts --index-only` once, or every search

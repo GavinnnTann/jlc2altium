@@ -161,8 +161,19 @@ simple runs, `run_drc`. Placement and routing decisions stay with the designer.
 
 ### Stage 8 — Pre-fab audit
 
-`get_project_info` (nothing unsaved), `get_erc_violations`, `get_board_summary`,
-`get_component_primitives` (flipped footprints), `get_outjob_settings`.
+`get_project_info` (nothing unsaved), `capture erc` (or `get_erc_violations`,
+which also lists violations a No ERC directive suppresses), `get_board_summary`,
+`get_component_primitives` (flipped footprints), `get_outjob_settings`. Then:
+
+- Every bottom-side part's pin 1 from its pad positions, not its rotation
+  value (Altium flips a bottom part about X, then rotates it).
+- Board cut-outs on the outline layer (`--make-outline` copies the outer
+  shape only).
+- JLC's hole rules on the Gerbers (via hole to other-net copper 0.2 mm, NPTH
+  to copper 0.2 mm, via hole to a pad hole 0.45 mm): Altium's DRC does not
+  check them.
+- Run DRC with every rule enabled and the board saved, closed and reopened
+  after the last script edit (stale text boxes and mask slivers otherwise).
 
 ### Stage 9 — Generate and order
 
@@ -176,10 +187,12 @@ It writes the Gerber + drill zip, the BOM (`Comment`, `Designator`,
 `Footprint`, `LCSC`, from the `LCSC Part Number` parameter) and the CPL
 (`Designator`, `Mid X`, `Mid Y`, `Layer`, `Rotation`) as .xlsx, plus
 `JLC_ORDER_README.md`. Do not order while the README lists blockers. Edge
-rails, PCBA type, and parts closer than 2.5 mm to the board edge are the
-designer's decisions. After each order, log every rotation JLC corrects (and
-every footprint its preview showed right, with 0) in `docs/cpl-rotations.md`;
-the next export applies them. Re-check stock live before paying.
+rails, PCBA type, parts closer than 2.5 mm to the board edge, and parts JLC
+does not stock (hand-fit: `exclude_designators`; send to JLC:
+`consigned_designators`) are the designer's decisions. After each order, log
+every rotation JLC corrects (and every footprint its preview showed right,
+with 0) in `docs/cpl-rotations.md`; the next export applies them. Re-check
+stock live before paying.
 
 ---
 
@@ -196,3 +209,17 @@ the next export applies them. Re-check stock live before paying.
 - The jlcparts catalogue changes its schema from time to time; if
   `jlcpick search` finds nothing after a refresh, run it with `-v` and read
   the `catalogue schema:` line.
+- Altium often has another project focused. Check `get_project_info` before
+  any altium-mcp tool that acts on the current document.
+- Never switch, pull or check out git branches while Altium has the changed
+  documents open: altium-mcp answers the reload prompt and Altium merges the
+  two versions into one. Close them first (`gh pr merge --delete-branch`
+  passes through the old `main` too).
+- `SaveDoc` can fail silently after a script dies mid-command. Check the
+  file's modified time after every save; never close and reopen a board that
+  may be unsaved.
+- `capture audit` saves every sheet and `capture erc` reopens them: check
+  for unsaved edits first.
+- The PCB and 3D canvases cannot be screenshotted: render from a dump, or
+  export a STEP by script.
+- More, with fixes: `$JLC2ALTIUM_HOME/docs/altium-automation-notes.md`.

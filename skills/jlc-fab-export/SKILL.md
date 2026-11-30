@@ -51,6 +51,31 @@ jlc-fab-export --config MyBoard\jlc-fab.json                 # every export afte
   violations on the board, so use it only when asked.
 - **`--qty N`** sets the number of boards for the price column.
 
+## Before you export
+
+These caught a real board. More in `$JLC2ALTIUM_HOME/docs/altium-automation-notes.md`.
+
+- **Save after DRC or a STEP export.** Both mark the board modified, and the
+  outputs come from Altium's open documents. After `run_drc` the PcbDoc is
+  also not focused (`GetCurrentPCBBoard` is nil): reopen and show it first.
+- **Board cut-outs are not copied by `--make-outline`.** It draws the outer
+  board shape only, so a cut-out (antenna notch, slot) is missing from the
+  `.GM1`. Draw its contour on the outline layer yourself and check the
+  outline Gerber.
+- **Bottom-side parts: check pin 1 from the pads, not the rotation.** Altium
+  flips a bottom part about its X axis and then rotates it ("bottom, 180"
+  only mirrors X). A connector placed from the rotation value alone had every
+  contact on the wrong pin.
+- **Altium's rules do not cover JLC's hole rules**, and neither does this
+  export: via hole to other-net copper 0.2 mm, NPTH to copper 0.2 mm, via hole
+  to a pad hole 0.45 mm. Check the Gerbers in JLC's DFM viewer (or your own
+  checker) and report what fails. Do not change the board to fix it: that is
+  the designer's layout.
+- **Mask and tenting are rules.** Via tenting is a Solder Mask Expansion rule
+  (writing `Via.IsTenting_Top` does nothing); a part's mask or paste change
+  is a rule scoped `InComponent('X')`. After a mask rule change, save, close
+  and reopen the board before trusting DRC's slivers.
+
 ## What it writes (default `Project Outputs for <project>\JLC\`)
 
 | File | Upload to |
