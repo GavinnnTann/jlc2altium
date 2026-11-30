@@ -27,7 +27,7 @@ Netlist for review:
   NetD1_1     ( 2) D1.1(A) R1.2
 
 $ capture led_demo_spec.py erc
-{'total': 0, 'fatal': 0, 'errors': 0, 'warnings': 0}
+{'total': 0, 'fatal': 0, 'errors': 0, 'warnings': 0, 'suppressed': 0}
 ```
 
 > jlc2altium is an independent project. It is not affiliated with or endorsed

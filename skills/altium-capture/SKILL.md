@@ -55,7 +55,7 @@ the same bridge.
    capture.py spec.py setup        # sheets (A3), libraries in project, global net scope
    capture.py spec.py build all    # clear, place, wire from MEASURED pins, fix text, check
    capture.py spec.py audit        # must print MATCH, then review every net by hand
-   capture.py spec.py erc          # expect 0 errors, 0 warnings
+   capture.py spec.py erc          # expect 0 errors, 0 warnings (No ERC hits: "suppressed")
    capture.py spec.py render out/  # PNGs drawn by Altium; show them to the user
    ```
    Review the audit's netlist pin by pin against the source design and the
